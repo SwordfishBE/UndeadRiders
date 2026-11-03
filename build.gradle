@@ -29,8 +29,8 @@ loom {
 
 fabricApi {
 	configureDataGeneration()
-    if (providers.gradleProperty('compat').isPresent()) {
-        def target = providers.gradleProperty('compat').get()
+    if (providers.gradleProperty('compat').isPresent() || project.hasProperty('clientTests')) {
+        def target = providers.gradleProperty('compat').getOrElse('baseline')
         if (!(target in ['baseline', 'moonrise', 'async'])) {
             throw new GradleException('Use -Pcompat=baseline, moonrise, or async; never combine Moonrise and Async.')
         }
@@ -41,7 +41,8 @@ fabricApi {
             createSourceSet = true
             modId = 'undeadriders-test'
             enableGameTests = true
-            enableClientGameTests = false
+            enableClientGameTests = project.hasProperty('clientTests')
+            eula = true
         }
     }
 }
@@ -66,12 +67,33 @@ dependencies {
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 	implementation "com.terraformersmc:modmenu:${project.modmenu_version}"
 
-	compileOnly("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+	clientCompileOnly("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
 		exclude group: "net.fabricmc.fabric-api"
 	}
-	localRuntime("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
-		exclude group: "net.fabricmc.fabric-api"
-	}
+    if (!project.hasProperty('withoutCloth')) {
+        clientRuntimeOnly("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+            exclude group: "net.fabricmc.fabric-api"
+        }
+    }
+}
+
+if (project.hasProperty('clientTests')) {
+    sourceSets.gametest.java.srcDir('src/clientTest/java')
+    sourceSets.gametest.compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+    sourceSets.gametest.runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
+    tasks.named('processGametestResources') {
+        inputs.property('clientTests', true)
+        doLast {
+            def metadataFile = new File(destinationDir, 'fabric.mod.json')
+            def metadata = new groovy.json.JsonSlurper().parse(metadataFile)
+            metadata.environment = 'client'
+            metadata.entrypoints = ['fabric-client-gametest': ['net.undeadriders.client.ClothNoticeClientTest']]
+            metadata.remove('mixins')
+            metadataFile.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(metadata))
+        }
+    }
+} else if (providers.gradleProperty('compat').isPresent()) {
+    tasks.named('processGametestResources') { inputs.property('clientTests', false) }
 }
 
 tasks.named('test') {
