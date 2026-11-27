@@ -14,6 +14,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -65,9 +66,15 @@ public class CompatibilityTests {
         return method;
     }
 
+    private static boolean runCommand(net.minecraft.commands.CommandSourceStack source, String text) {
+        boolean[] success = {false};
+        source.getServer().getCommands().performPrefixedCommand(
+            source.withCallback((ok, result) -> success[0] = ok), text);
+        return success[0];
+    }
+
     private static void command(GameTestHelper h, net.minecraft.commands.CommandSourceStack source, String text) {
-        try { h.getLevel().getServer().getCommands().getDispatcher().execute(text, source); }
-        catch (Exception e) { throw new RuntimeException(text, e); }
+        h.assertTrue(runCommand(source, text), "Command succeeded: " + text);
     }
 
     @GameTest(structure = "undeadriders-test:arena", maxTicks = 1400)
@@ -86,7 +93,8 @@ public class CompatibilityTests {
         WATCHED.clear(); REMOVE.clear(); THREADS.clear(); WORKER_REMOVALS.set(0); TICKS.set(0); OFF_THREAD_CLEANUP.set(0);
         var entities = new ArrayList<Entity>();
         var player = h.makeMockServerPlayerInLevel();
-        var source = player.createCommandSourceStack().withPermission(PermissionSet.ALL_PERMISSIONS);
+        var source = player.createCommandSourceStack().withPermission(Permissions.COMMANDS_GAMEMASTER::equals);
+        var denied = player.createCommandSourceStack().withPermission(PermissionSet.NO_PERMISSIONS);
         h.runBeforeTestEnd(() -> {
             command(h, source, "undeadriders highlight off");
             WATCHED.clear(); REMOVE.clear();
@@ -94,6 +102,14 @@ public class CompatibilityTests {
             level.getServer().getPlayerList().remove(player);
             UndeadRiders.CONFIG = original;
         });
+        for (String subcommand : List.of("reload", "info", "count", "count frostbite", "highlight on", "highlight off")) {
+            h.assertFalse(runCommand(denied, "undeadriders " + subcommand), "Denied without gamemaster: " + subcommand);
+        }
+        h.assertTrue(UndeadRiders.CONFIG == cfg, "Denied reload does not replace the configuration");
+        command(h, source, "undeadriders reload");
+        h.assertTrue(UndeadRiders.CONFIG != cfg, "Gamemaster can reload the configuration");
+        UndeadRiders.CONFIG = cfg;
+        command(h, source, "undeadriders info");
         h.setTime(6000);
         for (int x = 0; x < 48; x++) for (int z = 0; z < 48; z++) h.setBlock(x, 0, z, Blocks.STONE);
         // Exercise all nine production combinations, plus a forced baby Frostbite pair.
@@ -168,6 +184,7 @@ public class CompatibilityTests {
         var pet = (SkeletonHorse) entities.getLast();
         pet.setCustomName(Component.literal("Compatibility pet"));
         command(h, source, "undeadriders count");
+        h.assertTrue(!mounts.get(2).isCurrentlyGlowing(), "Denied highlight on did not enable outlines");
         h.assertTrue(!pet.isCurrentlyGlowing(), "Highlight defaults to off");
         command(h, source, "undeadriders highlight on");
         command(h, source, "undeadriders count frostbite");

@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.Permissions;
 import net.undeadriders.config.UndeadRidersConfig;
 import net.undeadriders.command.PopulationCommands;
@@ -16,6 +17,7 @@ import org.slf4j.LoggerFactory;
 
 
 import static net.minecraft.commands.Commands.literal;
+import static net.minecraft.commands.Commands.hasPermission;
 
 /**
  * Undead Riders — Fabric Mod
@@ -75,7 +77,7 @@ public class UndeadRiders implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
             dispatcher.register(
                 literal("undeadriders")
-                    .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                    .requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)))
                     .then(PopulationCommands.countCommand())
                     .then(PopulationCommands.highlightCommand())
                     .then(literal("reload")
